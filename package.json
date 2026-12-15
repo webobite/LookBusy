@@ -16,7 +16,7 @@
     "package": "npm run clean && npm run build && node scripts/package.mjs"
   },
   "devDependencies": {
-    "@types/chrome": "^0.3.4",
+    "@types/chrome": "^0.3.10",
     "typescript": "^7.0.2"
   }
 }
