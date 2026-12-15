@@ -1,5 +1,5 @@
-import { SESSION_TYPES } from './src/constants.js';
-import type { TimerState } from './src/types.js';
+import { PENDING_LOGS_KEY, SESSION_TYPES } from './src/constants.js';
+import type { CompletedSession, TimerState } from './src/types.js';
 import { el, send } from './src/ui.js';
 
 let state: TimerState | null = null;
@@ -28,14 +28,25 @@ function render(): void {
   el('count', HTMLElement).textContent = `Focus sessions completed: ${state.completedFocus}`;
 }
 
+async function renderPending(): Promise<void> {
+  const data = await chrome.storage.local.get<{ [PENDING_LOGS_KEY]?: CompletedSession[] }>(PENDING_LOGS_KEY);
+  const count = data[PENDING_LOGS_KEY]?.length || 0;
+  const pending = el('pending', HTMLElement);
+  pending.hidden = count === 0;
+  pending.textContent = `${count} session${count === 1 ? '' : 's'} waiting to be logged to Notion. LookBusy retries every few minutes.`;
+}
+
 async function refresh(): Promise<void> {
   state = await send({ action: 'getState' });
+  // Buttons stay disabled until the first state arrives, so a quick click cannot act on nothing.
+  for (const id of ['startPause', 'reset', 'skip']) el(id, HTMLButtonElement).disabled = false;
   render();
+  await renderPending();
 }
 
 el('startPause', HTMLButtonElement).addEventListener('click', async () => {
-  // Known issue: clicking before the first refresh() resolves throws here, as before.
-  state = state!.status === 'running'
+  if (!state) return;
+  state = state.status === 'running'
     ? await send({ action: 'pause' })
     : await send({ action: 'start', task: el('task', HTMLInputElement).value });
   render();

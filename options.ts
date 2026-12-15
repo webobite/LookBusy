@@ -1,4 +1,4 @@
-import { DEVICE_ID_KEY, DEVICE_NAME_KEY, PENDING_RENAME_KEY } from './src/constants.js';
+import { DEVICE_ID_KEY, DEVICE_NAME_KEY, MAX_MINUTES, MIN_MINUTES, PENDING_RENAME_KEY } from './src/constants.js';
 import {
   createLoggingDatabases,
   detectSchemaVersion,
@@ -25,6 +25,9 @@ const deviceName = el('deviceName', HTMLInputElement);
 const db = el('db', HTMLInputElement);
 const daily = el('daily', HTMLInputElement);
 const sound = el('sound', HTMLInputElement);
+const focusMinutes = el('focusMinutes', HTMLInputElement);
+const shortBreakMinutes = el('shortBreakMinutes', HTMLInputElement);
+const longBreakMinutes = el('longBreakMinutes', HTMLInputElement);
 const status = el('status', HTMLElement);
 const renameStatus = el('renameStatus', HTMLElement);
 const setupHint = el('setupHint', HTMLElement);
@@ -44,6 +47,12 @@ let chosenParent: { id: string; title: string } | null = null;
 function show(target: HTMLElement, message: string, isError = false): void {
   target.textContent = message;
   target.classList.toggle('error', isError);
+}
+
+// Whole minutes between MIN_MINUTES and MAX_MINUTES, or null.
+function minutesFrom(input: HTMLInputElement): number | null {
+  const value = Number(input.value);
+  return Number.isInteger(value) && value >= MIN_MINUTES && value <= MAX_MINUTES ? value : null;
 }
 
 // Device names become Notion select options, which cannot contain commas.
@@ -96,6 +105,9 @@ async function load(): Promise<void> {
   db.value = s.databaseId;
   daily.value = s.dailyDatabaseId;
   sound.checked = s.soundEnabled;
+  focusMinutes.value = String(s.focusMinutes);
+  shortBreakMinutes.value = String(s.shortBreakMinutes);
+  longBreakMinutes.value = String(s.longBreakMinutes);
   deviceName.value = device.name;
   const pending = await chrome.storage.local.get<{ [PENDING_RENAME_KEY]?: PendingRename }>(PENDING_RENAME_KEY);
   showRename(pending[PENDING_RENAME_KEY], false);
@@ -107,12 +119,22 @@ el('save', HTMLButtonElement).addEventListener('click', async () => {
   const nameError = deviceNameError(name);
   if (nameError) return show(status, nameError, true);
 
+  const focus = minutesFrom(focusMinutes);
+  const shortBreak = minutesFrom(shortBreakMinutes);
+  const longBreak = minutesFrom(longBreakMinutes);
+  if (focus === null || shortBreak === null || longBreak === null) {
+    return show(status, `Interval lengths must be whole minutes from ${MIN_MINUTES} to ${MAX_MINUTES}.`, true);
+  }
+
   const settings: Settings = {
     notionToken: token.value.trim(),
     databaseId: parseNotionId(db.value),
     dailyDatabaseId: parseNotionId(daily.value),
     schemaVersion: 'v1',
-    soundEnabled: sound.checked
+    soundEnabled: sound.checked,
+    focusMinutes: focus,
+    shortBreakMinutes: shortBreak,
+    longBreakMinutes: longBreak
   };
   if (settings.databaseId && !isNotionId(settings.databaseId)) {
     return show(status, 'The Sessions Database ID does not look like a Notion database URL or ID.', true);
@@ -128,6 +150,7 @@ el('save', HTMLButtonElement).addEventListener('click', async () => {
   }
   await saveSettings(settings);
   const renaming = await saveDevice(name, settings.schemaVersion === 'v2' && settings.databaseId !== '');
+  await send({ action: 'retryLogs' }); // log any sessions that waited for these settings
 
   if (detectError) {
     show(status, `Saved, but the database could not be read (${detectError}). Logging with the original schema.`, true);

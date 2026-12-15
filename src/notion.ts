@@ -10,6 +10,7 @@ import {
   SESSION_TYPE_OPTIONS,
   SESSIONS_TITLE
 } from './schema.js';
+import { isRetryable } from './queue.js';
 import { localDay } from './streak.js';
 import type {
   CompletedSession,
@@ -32,7 +33,10 @@ export const DEFAULT_SETTINGS: Settings = {
   databaseId: '',
   dailyDatabaseId: '',
   schemaVersion: 'v1',
-  soundEnabled: false
+  soundEnabled: false,
+  focusMinutes: SESSION_TYPES.focus.minutes,
+  shortBreakMinutes: SESSION_TYPES.shortBreak.minutes,
+  longBreakMinutes: SESSION_TYPES.longBreak.minutes
 };
 
 type SyncedSettings = Omit<Settings, 'notionToken'>;
@@ -42,7 +46,10 @@ function syncedPart(settings: Settings): SyncedSettings {
     databaseId: settings.databaseId,
     dailyDatabaseId: settings.dailyDatabaseId,
     schemaVersion: settings.schemaVersion,
-    soundEnabled: settings.soundEnabled
+    soundEnabled: settings.soundEnabled,
+    focusMinutes: settings.focusMinutes,
+    shortBreakMinutes: settings.shortBreakMinutes,
+    longBreakMinutes: settings.longBreakMinutes
   };
 }
 
@@ -323,12 +330,12 @@ async function findOrCreateDay(
 export async function logSession(session: CompletedSession): Promise<LogResult> {
   const { notionToken, databaseId, dailyDatabaseId, schemaVersion } = await getSettings();
   if (!notionToken || !databaseId) {
-    return { ok: false, error: 'Notion is not configured. Visit the options page.' };
+    return { ok: false, error: 'Notion is not configured. Visit the options page.', retryable: true };
   }
 
   if (schemaVersion === 'v1') {
     const res = await notionFetch(notionToken, 'POST', '/pages', buildPagePayload({ ...session, databaseId, schemaVersion }));
-    return res.ok ? { ok: true } : { ok: false, error: res.error };
+    return res.ok ? { ok: true } : { ok: false, error: res.error, retryable: isRetryable(res.status) };
   }
 
   const device = await getDevice();
@@ -337,7 +344,7 @@ export async function logSession(session: CompletedSession): Promise<LogResult> 
 
   if (!dailyDatabaseId) {
     const res = await post(null);
-    return res.ok ? { ok: true } : { ok: false, error: res.error };
+    return res.ok ? { ok: true } : { ok: false, error: res.error, retryable: isRetryable(res.status) };
   }
 
   const day = localDay(session.startedAt);
@@ -351,7 +358,7 @@ export async function logSession(session: CompletedSession): Promise<LogResult> 
     res = await post(link.ok ? link.pageId : null);
   }
 
-  if (!res.ok) return { ok: false, error: res.error };
+  if (!res.ok) return { ok: false, error: res.error, retryable: isRetryable(res.status) };
   return link.ok ? { ok: true } : { ok: true, warning: `not linked to its day: ${link.error}` };
 }
 

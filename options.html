@@ -16,6 +16,15 @@
   <input id="db" type="text" autocomplete="off" placeholder="32-character database ID or URL">
   <label for="daily">Daily Summary Database ID (optional)</label>
   <input id="daily" type="text" autocomplete="off" placeholder="32-character database ID or URL">
+  <fieldset class="durations">
+    <legend>Interval lengths (minutes)</legend>
+    <label for="focusMinutes">Focus</label>
+    <input id="focusMinutes" type="number" min="1" max="180" step="1" required>
+    <label for="shortBreakMinutes">Short break</label>
+    <input id="shortBreakMinutes" type="number" min="1" max="180" step="1" required>
+    <label for="longBreakMinutes">Long break</label>
+    <input id="longBreakMinutes" type="number" min="1" max="180" step="1" required>
+  </fieldset>
   <label><input id="sound" type="checkbox"> Play a sound when an interval ends</label>
   <div class="controls"><button id="save">Save</button></div>
   <div id="status" class="muted"></div>

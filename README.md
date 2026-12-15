@@ -7,6 +7,9 @@ A Manifest V3 Chrome extension: a Pomodoro timer (25 min focus / 5 min short bre
 - Start, Pause, Reset, Skip
 - Task label for the current session
 - Desktop notifications and optional sound on completion
+- Interval lengths you choose in Settings (1 to 180 minutes each)
+- Minutes left on the toolbar icon, and a keyboard shortcut (Alt+Shift+P) to start or pause
+- Sessions that cannot be logged (offline, Notion down, settings missing) are kept and retried every 5 minutes, at startup and when you save Settings. The popup shows how many are waiting
 - Timers run on `chrome.alarms` in the service worker, so they survive worker shutdown
 - Each completed interval is `POST`ed to `https://api.notion.com/v1/pages`
 
@@ -107,6 +110,7 @@ When you save Settings, LookBusy reads the sessions database. If it has a `Task`
 - `src/notion.ts` – Notion API client: logging, setup and schema detection
 - `src/schema.ts` – Notion database schemas (single source of truth)
 - `src/streak.ts` – daily streak calculation
+- `src/queue.ts` – retry queue for sessions that could not be logged
 - `src/constants.ts` – durations and state helpers
 - `src/types.ts` – shared types: timer state, settings, runtime message protocol
 - `src/offscreen.ts` – offscreen document that plays the chime

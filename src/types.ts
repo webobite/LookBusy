@@ -16,17 +16,28 @@ export interface TimerState {
 
 export type SchemaVersion = 'v1' | 'v2';
 
-// Synced across the user's Chrome profile.
+// Interval lengths in minutes.
+export interface Durations {
+  focus: number;
+  shortBreak: number;
+  longBreak: number;
+}
+
+// Synced across the user's Chrome profile, except notionToken, which stays on this computer.
 export interface Settings {
   notionToken: string;
   databaseId: string;
   dailyDatabaseId: string;
   schemaVersion: SchemaVersion;
   soundEnabled: boolean;
+  focusMinutes: number;
+  shortBreakMinutes: number;
+  longBreakMinutes: number;
 }
 
 // `warning` reports a partial success, such as a session logged without its day link.
-export type LogResult = { ok: true; warning?: string } | { ok: false; error: string };
+// `retryable` failures are queued and logged again later.
+export type LogResult = { ok: true; warning?: string } | { ok: false; error: string; retryable: boolean };
 
 export interface CompletedSession {
   type: SessionType;
@@ -83,6 +94,7 @@ export type WorkerRequest =
   | { action: 'setTask'; task: string }
   | { action: 'setDescription'; description: string }
   | { action: 'applyRename' } // starts the device rename job; responds with the current TimerState
+  | { action: 'retryLogs' } // logs queued sessions now; responds with the current TimerState
   | { action: 'getState' };
 
 // Message from the service worker to the offscreen document.
