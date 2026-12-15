@@ -12,11 +12,13 @@
   <input id="task" type="text" placeholder="What are you pretending to work on?" maxlength="200">
   <textarea id="description" rows="2" maxlength="2000" placeholder="Description (optional)"></textarea>
   <div class="controls">
-    <button id="startPause">Start</button>
-    <button id="reset" class="secondary">Reset</button>
-    <button id="skip" class="secondary">Skip</button>
+    <button id="startPause" disabled>Start</button>
+    <button id="reset" class="secondary" disabled>Reset</button>
+    <button id="skip" class="secondary" disabled>Skip</button>
   </div>
   <div id="count" class="muted"></div>
+  <div id="pending" class="muted" hidden></div>
+  <div class="muted">Shortcut: Alt+Shift+P starts or pauses (change it at chrome://extensions/shortcuts).</div>
   <a href="#" id="options" class="muted">Settings</a>
   <script type="module" src="popup.js"></script>
 </body>
