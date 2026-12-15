@@ -1,6 +1,7 @@
 import type { RuntimeMessage } from './types.js';
 
-chrome.runtime.onMessage.addListener((msg: RuntimeMessage) => {
+chrome.runtime.onMessage.addListener((msg: RuntimeMessage, sender) => {
+  if (sender.id !== chrome.runtime.id) return;
   if (msg.target !== 'offscreen' || msg.action !== 'beep') return;
   const ctx = new AudioContext();
   const osc = ctx.createOscillator();

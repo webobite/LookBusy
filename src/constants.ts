@@ -42,3 +42,9 @@ export const DEVICE_NAME_KEY = 'deviceName';
 export const DEVICE_ID_KEY = 'deviceId';
 export const PENDING_RENAME_KEY = 'pendingRename';
 export const RENAME_ALARM = 'lookbusy-rename';
+// The Notion secret stays on this computer. Earlier versions synced it with chrome.storage.sync.
+export const NOTION_TOKEN_KEY = 'notionToken';
+
+// Limits on popup input, also enforced by the service worker.
+export const TASK_MAX_LENGTH = 200;
+export const DESCRIPTION_MAX_LENGTH = 2000;

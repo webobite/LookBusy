@@ -19,6 +19,8 @@ npm run build      # compiles to dist/ and copies manifest, HTML, CSS and icons
 npm run watch      # copies static files once, then recompiles .ts on change
 npm run typecheck  # strict type check without emitting
 npm test           # builds, then runs the tests in test/
+npm run lint       # checks the manifest, permissions, CSP and HTML pages
+npm run package    # clean build, then release/lookbusy-<version>.zip and its SHA-256
 npm run clean      # deletes dist/ (use after renaming or removing a source file)
 ```
 
@@ -52,7 +54,7 @@ The setup button is only offered while no sessions database is configured. To cr
 4. Copy each database's URL (`https://www.notion.so/<workspace>/<DATABASE_ID>?v=...`) into Settings. The full URL or the 32-character ID both work.
 5. Enter a device name and click **Save**. LookBusy reads the database to detect which schema it has (see below).
 
-The secret and database IDs are stored in `chrome.storage.sync`. The device name is stored only on this computer (`chrome.storage.local`), so each computer has its own.
+The integration secret and the device name are stored only on this computer (`chrome.storage.local`), so enter the secret once on each computer. Database IDs and the sound setting sync with your Chrome profile (`chrome.storage.sync`). Versions before 1.0.1 synced the secret; on first run, the new version moves it to the computer it runs on, and other computers ask for it again.
 
 ## Database schemas
 Property names are case-sensitive.
@@ -111,5 +113,13 @@ When you save Settings, LookBusy reads the sessions database. If it has a `Task`
 - `src/ui.ts` – DOM and messaging helpers for the popup and options pages
 - `popup.*`, `options.*`, `styles.css` – UI
 - `scripts/copy-static.mjs` – copies non-TypeScript files into `dist/`
-- `test/` – `node --test` tests for the pure payload and streak code (`npm test`)
+- `scripts/check-manifest.mjs` – lint step for the manifest, permissions and CSP
+- `scripts/package.mjs` – zips `dist/` for release
+- `test/` – `node --test` tests for the payload, streak and validation code (`npm test`)
+- `.github/workflows/` – CI, release, CodeQL
+
+## CI/CD
+- **CI** runs on every pull request and push to `main`: lint, type check, tests, `npm audit` and packaging. The zip is attached to the run.
+- **Release** runs when you push a tag like `v1.0.1` that matches the version in `manifest.json` and `package.json`. It creates a GitHub Release with the zip, and submits it to the Chrome Web Store when the repository variable `CWS_PUBLISH` is `true` and the `CWS_*` secrets are set.
+- **CodeQL** scans the code and workflows weekly and on every pull request.
 - `dist/` – build output, the folder Chrome loads (git-ignored)

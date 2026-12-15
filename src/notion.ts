@@ -1,4 +1,4 @@
-import { DAY_CACHE_KEY, DEVICE_ID_KEY, DEVICE_NAME_KEY, SESSION_TYPES } from './constants.js';
+import { DAY_CACHE_KEY, DEVICE_ID_KEY, DEVICE_NAME_KEY, NOTION_TOKEN_KEY, SESSION_TYPES } from './constants.js';
 import {
   COMPLETED,
   DAILY_PROPS,
@@ -35,9 +35,67 @@ export const DEFAULT_SETTINGS: Settings = {
   soundEnabled: false
 };
 
+type SyncedSettings = Omit<Settings, 'notionToken'>;
+
+function syncedPart(settings: Settings): SyncedSettings {
+  return {
+    databaseId: settings.databaseId,
+    dailyDatabaseId: settings.dailyDatabaseId,
+    schemaVersion: settings.schemaVersion,
+    soundEnabled: settings.soundEnabled
+  };
+}
+
+// The integration secret lives in chrome.storage.local (this computer only); everything else syncs.
 export async function getSettings(): Promise<Settings> {
-  const s = await chrome.storage.sync.get<Partial<Settings>>(DEFAULT_SETTINGS);
-  return { ...DEFAULT_SETTINGS, ...s };
+  const synced = await chrome.storage.sync.get<Partial<Settings>>({ ...syncedPart(DEFAULT_SETTINGS), notionToken: '' });
+  const local = await chrome.storage.local.get<{ [NOTION_TOKEN_KEY]?: string }>(NOTION_TOKEN_KEY);
+  let notionToken = local[NOTION_TOKEN_KEY] || '';
+  if (synced.notionToken) {
+    // Earlier versions synced the secret through the Google account. Move it to this computer.
+    if (!notionToken) {
+      notionToken = synced.notionToken;
+      await chrome.storage.local.set({ [NOTION_TOKEN_KEY]: notionToken });
+    }
+    await chrome.storage.sync.remove('notionToken');
+  }
+  return { ...DEFAULT_SETTINGS, ...synced, notionToken };
+}
+
+export async function saveSettings(settings: Settings): Promise<void> {
+  await chrome.storage.local.set({ [NOTION_TOKEN_KEY]: settings.notionToken });
+  await chrome.storage.sync.set(syncedPart(settings));
+  await chrome.storage.sync.remove('notionToken');
+}
+
+// ---------------------------------------------------------------------------
+// Validation
+
+const ID_PATTERN = '[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}';
+
+// A Notion page or database ID: 32 hex characters, with or without UUID dashes.
+export function isNotionId(id: string): boolean {
+  return new RegExp(`^${ID_PATTERN}$`, 'i').test(id);
+}
+
+// Every API path LookBusy calls. IDs are interpolated into paths, so anything else is refused
+// rather than letting a malformed ID reach another Notion endpoint with the user's secret.
+const NOTION_PATH = new RegExp(`^/(?:search|(?:pages|databases|blocks)(?:/${ID_PATTERN}(?:/query)?)?)$`, 'i');
+
+export function isAllowedNotionPath(path: string): boolean {
+  return NOTION_PATH.test(path);
+}
+
+// Links shown to the user must be https Notion pages, never javascript: or other sites.
+export function isSafeNotionUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase();
+    return u.protocol === 'https:' &&
+      (host === 'notion.so' || host.endsWith('.notion.so') || host === 'notion.site' || host.endsWith('.notion.site'));
+  } catch {
+    return false;
+  }
 }
 
 export async function getDevice(): Promise<Device> {
@@ -53,6 +111,9 @@ export type NotionResponse<T> =
   | { ok: false; status: number; error: string; retryAfter?: number };
 
 export async function notionFetch<T>(token: string, method: string, path: string, body?: unknown): Promise<NotionResponse<T>> {
+  if (!isAllowedNotionPath(path)) {
+    return { ok: false, status: 0, error: 'Invalid Notion ID. Check the database IDs in Settings.' };
+  }
   try {
     const res = await fetch(NOTION_API + path, {
       method,

@@ -1,6 +1,6 @@
 {
   "name": "lookbusy",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,8 +10,10 @@
     "build": "tsc && node scripts/copy-static.mjs",
     "watch": "node scripts/copy-static.mjs && tsc --watch",
     "typecheck": "tsc --noEmit",
-    "clean": "node -e \"import('node:fs/promises').then((fs) => fs.rm('dist', { recursive: true, force: true }))\"",
-    "test": "npm run build && node --test test/"
+    "lint": "node scripts/check-manifest.mjs",
+    "clean": "node -e \"import('node:fs/promises').then((fs) => Promise.all(['dist', 'release'].map((d) => fs.rm(d, { recursive: true, force: true }))))\"",
+    "test": "npm run build && node --test test/",
+    "package": "npm run clean && npm run build && node scripts/package.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.4",
