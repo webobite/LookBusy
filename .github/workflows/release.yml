@@ -1,0 +1,154 @@
+# Releases the extension when a version tag (v1.2.3) is pushed.
+#  1. build: checks the tag matches manifest.json and package.json, tests and packages.
+#  2. github-release: attaches the zip and its SHA-256 to a GitHub Release (free).
+#  3. chrome-web-store: uploads and submits the zip for review, only when the
+#     repository variable CWS_PUBLISH is "true" and the CWS_* secrets are set.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release again (for example v1.0.1)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: Build and verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Check the tag matches the extension version
+        id: version
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Tag '$TAG' is not of the form v1.2.3"; exit 1
+          fi
+          version="${TAG#v}"
+          manifest=$(node -p "require('./manifest.json').version")
+          pkg=$(node -p "require('./package.json').version")
+          if [ "$manifest" != "$version" ] || [ "$pkg" != "$version" ]; then
+            echo "::error::Tag $TAG does not match manifest.json ($manifest) and package.json ($pkg)"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --audit-level=moderate
+      - run: npm run package
+
+      - name: Upload the release zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: lookbusy-release
+          path: |
+            release/*.zip
+            release/*.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  github-release:
+    name: GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the release and attach files
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lookbusy-release
+          path: release
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" release/* --repo "$REPO" --verify-tag --generate-notes --title "LookBusy $TAG"
+          fi
+
+  chrome-web-store:
+    name: Chrome Web Store
+    needs: build
+    if: vars.CWS_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Add required reviewers to this environment in Settings > Environments to approve each store release.
+    environment: chrome-web-store
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lookbusy-release
+          path: release
+
+      - name: Upload and submit for review
+        env:
+          CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+        run: |
+          set -euo pipefail
+          for name in CLIENT_ID CLIENT_SECRET REFRESH_TOKEN PUBLISHER_ID EXTENSION_ID; do
+            if [ -z "${!name}" ]; then echo "::error::Secret CWS_$name is not set"; exit 1; fi
+          done
+          zip_file=$(ls release/*.zip)
+          api="https://chromewebstore.googleapis.com"
+          item="publishers/${PUBLISHER_ID}/items/${EXTENSION_ID}"
+
+          token=$(curl -sS --fail-with-body https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=${CLIENT_ID}" \
+            --data-urlencode "client_secret=${CLIENT_SECRET}" \
+            --data-urlencode "refresh_token=${REFRESH_TOKEN}" \
+            --data-urlencode "grant_type=refresh_token" | jq -r '.access_token')
+          if [ -z "$token" ] || [ "$token" = "null" ]; then echo "::error::Could not get an access token"; exit 1; fi
+          echo "::add-mask::$token"
+
+          echo "Uploading $zip_file"
+          state=$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $token" \
+            -T "$zip_file" "$api/upload/v2/$item:upload" | jq -r '.uploadState // "UNKNOWN"')
+          echo "Upload state: $state"
+          for attempt in $(seq 1 20); do
+            [ "$state" != "IN_PROGRESS" ] && break
+            sleep 6
+            state=$(curl -sS --fail-with-body -H "Authorization: Bearer $token" "$api/v2/$item:fetchStatus" \
+              | jq -r '.lastAsyncUploadState // "UNKNOWN"')
+            echo "Upload state: $state"
+          done
+          if [ "$state" != "SUCCEEDED" ]; then echo "::error::Upload did not succeed (state: $state)"; exit 1; fi
+
+          echo "Submitting for review"
+          curl -sS --fail-with-body -X POST -H "Authorization: Bearer $token" "$api/v2/$item:publish" | jq .
