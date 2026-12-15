@@ -1,11 +1,13 @@
 import {
   ALARM_NAME,
   DEFAULT_STATE,
+  DESCRIPTION_MAX_LENGTH,
   PENDING_RENAME_KEY,
   RENAME_ALARM,
   SESSION_TYPES,
   STATE_KEY,
   STREAK_KEY,
+  TASK_MAX_LENGTH,
   durationFor,
   nextType,
   type SessionType
@@ -44,11 +46,17 @@ function freshState(prev: TimerState, type: SessionType): TimerState {
   };
 }
 
+// Messages are typed at compile time only, so strings are checked and capped here as well.
+function clip(value: unknown, max: number): string | undefined {
+  return typeof value === 'string' ? value.slice(0, max) : undefined;
+}
+
 async function start(task?: string): Promise<TimerState> {
   const state = await getState();
   if (state.status === 'running') return state;
   const now = Date.now();
-  if (typeof task === 'string') state.task = task;
+  const label = clip(task, TASK_MAX_LENGTH);
+  if (label !== undefined) state.task = label;
   state.startedAt = state.startedAt || now;
   state.endsAt = now + state.remainingMs;
   state.status = 'running';
@@ -81,13 +89,13 @@ async function skip(): Promise<TimerState> {
 
 async function setTask(task: string): Promise<TimerState> {
   const state = await getState();
-  state.task = task;
+  state.task = clip(task, TASK_MAX_LENGTH) ?? state.task;
   return setState(state);
 }
 
 async function setDescription(description: string): Promise<TimerState> {
   const state = await getState();
-  state.description = description;
+  state.description = clip(description, DESCRIPTION_MAX_LENGTH) ?? state.description;
   return setState(state);
 }
 
@@ -164,6 +172,7 @@ async function complete(): Promise<void> {
 
 const RENAME_PACE_MS = 350; // about 3 requests per second, Notion's average limit
 const MAX_RETRY_WAIT_MS = 60_000;
+const MAX_PATCH_ATTEMPTS = 5;
 let renaming = false;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -212,7 +221,7 @@ async function runRename(): Promise<void> {
         const current = await readPendingRename();
         if (!current || current.name !== job.name) break; // renamed again: re-query with the new name
         let patch = await notionFetch(notionToken, 'PATCH', `/pages/${row.id}`, buildDevicePatch(job.name));
-        while (!patch.ok && (await waitAfter(patch))) {
+        for (let attempt = 1; !patch.ok && attempt < MAX_PATCH_ATTEMPTS && (await waitAfter(patch)); attempt++) {
           patch = await notionFetch(notionToken, 'PATCH', `/pages/${row.id}`, buildDevicePatch(job.name));
         }
         if (!patch.ok) {
@@ -242,7 +251,9 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 chrome.runtime.onMessage.addListener(
-  (msg: RuntimeMessage, _sender, sendResponse: (state: TimerState) => void) => {
+  (msg: RuntimeMessage, sender, sendResponse: (state: TimerState) => void) => {
+    // Only this extension's own pages may drive the timer.
+    if (sender.id !== chrome.runtime.id) return false;
     if (msg.target === 'offscreen') return false;
     let pending: Promise<TimerState>;
     switch (msg.action) {

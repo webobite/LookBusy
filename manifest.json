@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LookBusy",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pomodoro timer that logs your focus sessions to Notion. Because if it's logged, it counts as work.",
   "permissions": [
     "storage",

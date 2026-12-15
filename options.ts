@@ -1,5 +1,14 @@
 import { DEVICE_ID_KEY, DEVICE_NAME_KEY, PENDING_RENAME_KEY } from './src/constants.js';
-import { createLoggingDatabases, detectSchemaVersion, getDevice, getSettings, listParentPages } from './src/notion.js';
+import {
+  createLoggingDatabases,
+  detectSchemaVersion,
+  getDevice,
+  getSettings,
+  isNotionId,
+  isSafeNotionUrl,
+  listParentPages,
+  saveSettings
+} from './src/notion.js';
 import { describeSchemas } from './src/schema.js';
 import type { PendingRename, Settings } from './src/types.js';
 import { el, send } from './src/ui.js';
@@ -10,7 +19,6 @@ export function parseNotionId(input: string): string {
   return match ? match[0] : input.trim();
 }
 
-const isNotionId = (id: string) => /^[0-9a-f]{32}$/i.test(id);
 
 const token = el('token', HTMLInputElement);
 const deviceName = el('deviceName', HTMLInputElement);
@@ -106,13 +114,19 @@ el('save', HTMLButtonElement).addEventListener('click', async () => {
     schemaVersion: 'v1',
     soundEnabled: sound.checked
   };
+  if (settings.databaseId && !isNotionId(settings.databaseId)) {
+    return show(status, 'The Sessions Database ID does not look like a Notion database URL or ID.', true);
+  }
+  if (settings.dailyDatabaseId && !isNotionId(settings.dailyDatabaseId)) {
+    return show(status, 'The Daily Summary Database ID does not look like a Notion database URL or ID.', true);
+  }
   let detectError = '';
   if (settings.notionToken && settings.databaseId) {
     const detected = await detectSchemaVersion(settings.notionToken, settings.databaseId);
     if (detected.ok) settings.schemaVersion = detected.version;
     else detectError = detected.error;
   }
-  await chrome.storage.sync.set(settings);
+  await saveSettings(settings);
   const renaming = await saveDevice(name, settings.schemaVersion === 'v2' && settings.databaseId !== '');
 
   if (detectError) {
@@ -182,11 +196,16 @@ el('approveCancel', HTMLButtonElement).addEventListener('click', () => {
   show(setupStatus, 'Cancelled. Nothing was created.');
 });
 
-function link(href: string, label: string): HTMLAnchorElement {
+function link(href: string, label: string): HTMLElement {
+  if (!isSafeNotionUrl(href)) {
+    const span = document.createElement('span');
+    span.textContent = label.replace(/^Open /, '') + ' (open it from Notion)';
+    return span;
+  }
   const a = document.createElement('a');
   a.href = href;
   a.target = '_blank';
-  a.rel = 'noopener';
+  a.rel = 'noopener noreferrer';
   a.textContent = label;
   return a;
 }
@@ -215,7 +234,7 @@ approveCreate.addEventListener('click', async () => {
       dailyDatabaseId: parseNotionId(result.daily.id),
       schemaVersion: 'v2'
     };
-    await chrome.storage.sync.set(settings);
+    await saveSettings(settings);
     await saveDevice(name, false);
     await load();
     show(setupStatus, 'Done! Logging is ready. ');
