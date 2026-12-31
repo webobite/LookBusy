@@ -83,7 +83,7 @@ jobs:
     permissions:
       contents: write # create the release and attach files
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: lookbusy-release
           path: release
@@ -108,7 +108,7 @@ jobs:
     # Add required reviewers to this environment in Settings > Environments to approve each store release.
     environment: chrome-web-store
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: lookbusy-release
           path: release
