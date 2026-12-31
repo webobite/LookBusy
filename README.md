@@ -127,3 +127,7 @@ When you save Settings, LookBusy reads the sessions database. If it has a `Task`
 - **Release** runs when you push a tag like `v1.0.1` that matches the version in `manifest.json` and `package.json`. It creates a GitHub Release with the zip, and submits it to the Chrome Web Store when the repository variable `CWS_PUBLISH` is `true` and the `CWS_*` secrets are set.
 - **CodeQL** scans the code and workflows weekly and on every pull request.
 - `dist/` – build output, the folder Chrome loads (git-ignored)
+
+## Working with Claude
+
+This repo follows five Claude Code habits: Opus plans and Sonnet builds, explanations come as HTML animations, verifiers come first, and every pull request gets a second-agent review. The rules are in [CLAUDE.md](CLAUDE.md) and explained in [docs/claude-habits.md](docs/claude-habits.md). Run `./verify.sh` before calling any change done.
